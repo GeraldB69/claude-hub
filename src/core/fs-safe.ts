@@ -373,6 +373,9 @@ function backUpBeforeMove(plan: MovePlan): StepOutcome {
 }
 
 function createParents(plan: MovePlan): StepOutcome {
+  if (plan.alreadyMoved === true) {
+    return { skipped: "dossier déjà déplacé" };
+  }
   const missing: string[] = [];
   for (let current = dirname(plan.destination); lstatOrUndefined(current) === undefined; current = dirname(current)) {
     missing.push(current);
@@ -397,6 +400,9 @@ function createParents(plan: MovePlan): StepOutcome {
  * renommage du projet sur ce dossier vide. Le renommage est atomique sur un même système de fichiers.
  */
 function moveDirectory(plan: MovePlan): StepOutcome {
+  if (plan.alreadyMoved === true) {
+    return { skipped: "dossier déjà déplacé" };
+  }
   const stats = lstatOrUndefined(plan.source);
   if (stats === undefined) {
     throw new Refusal("SOURCE_MISSING");

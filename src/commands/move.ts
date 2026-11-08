@@ -54,6 +54,9 @@ function printPlan(
   io.out(`Projet : ${plan.project.name}`);
   io.out(`  de   : ${plan.source}`);
   io.out(`  vers : ${plan.destination}`);
+  if (plan.alreadyMoved === true) {
+    io.out("Le dossier a déjà été déplacé à la main : seuls l'historique, ~/.claude.json et le registre sont mis à jour.");
+  }
   const history = details.historyPresent ? "dossier présent" : "aucun dossier d'historique à renommer";
   io.out(`~ historique et mémoire : ${plan.oldKey} → ${plan.newKey}${extra} (${history})`);
   io.out(`~ ~/.claude.json : ${details.claudeJson}`);

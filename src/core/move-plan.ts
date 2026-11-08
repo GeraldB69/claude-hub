@@ -48,6 +48,8 @@ export interface MovePlan {
    */
   readonly newName: string;
   readonly backupDir: string;
+  /** true si le dossier a déjà été déplacé à la main : seuls l'historique, ~/.claude.json et le registre sont mis à jour. */
+  readonly alreadyMoved?: boolean;
 }
 
 export interface ClaudeJsonStatus {
@@ -200,6 +202,17 @@ function checkDestination(source: string, destination: string, root: string): st
   ];
 }
 
+/** Destination d'un dossier déjà déplacé à la main : sous la racine, vrai dossier, sans lien symbolique. */
+function checkAdoptedDestination(destination: string, root: string): string[] {
+  const real = realOf(destination);
+  return [
+    ...(destination.startsWith(`${root}${sep}`) ? [] : [`La destination doit être sous la racine de travail (${root}) : ${destination}`]),
+    ...(real !== undefined && real !== destination
+      ? [`Le chemin de destination traverse un lien symbolique (chemin réel : ${real}) : utiliser le chemin réel.`]
+      : []),
+  ];
+}
+
 function listSubdirectories(root: string, depth = 0): string[] {
   if (depth >= SCAN_DEPTH) {
     return [];
@@ -222,16 +235,17 @@ function listSubdirectories(root: string, depth = 0): string[] {
  * Sous-dossiers existants du projet dont Claude Code a gardé un historique propre. Seuls les sous-dossiers
  * jusqu'à la profondeur 4 sont examinés : un historique plus profond n'est pas renommé.
  */
-function findSubfolderKeys(source: string, destination: string, projectsDir: string): SubfolderKey[] {
+function findSubfolderKeys(source: string, destination: string, projectsDir: string, scanRoot: string): SubfolderKey[] {
   let known: Set<string>;
   try {
     known = new Set(readdirSync(projectsDir));
   } catch {
     return [];
   }
-  return listSubdirectories(source).flatMap((folder) => {
-    const from = projectKey(folder);
-    const to = projectKey(join(destination, relative(source, folder)));
+  return listSubdirectories(scanRoot).flatMap((folder) => {
+    const inner = relative(scanRoot, folder);
+    const from = projectKey(join(source, inner));
+    const to = projectKey(join(destination, inner));
     return from.reliable && to.reliable && known.has(from.key) ? [{ from: from.key, to: to.key }] : [];
   });
 }
@@ -340,9 +354,10 @@ function collectWarnings(
   claudeJson: ClaudeJsonStatus,
   processes: readonly ClaudeProcess[],
   realSource: string | undefined,
-  unrenamed: readonly string[]
+  unrenamed: readonly string[],
+  scanRoot: string
 ): string[] {
-  const search = findReferences(source, source);
+  const search = findReferences(scanRoot, source);
   const plugins = pluginsBoundTo(env.home, source);
   const elsewhere = processes.filter(
     (process) =>
@@ -377,7 +392,7 @@ function collectWarnings(
     ...(unrenamed.length === 0
       ? []
       : [`${unrenamed.length} dossier(s) d'historique Claude (${unrenamed.slice(0, 3).join(", ")}${unrenamed.length > 3 ? ", …" : ""}) ressemblent à des sous-dossiers très profonds du projet (au-delà de ${SCAN_DEPTH} niveaux) ou à des voisins dont le nom prolonge le sien : ils ne seront pas renommés.`]),
-    ...(lstatOrUndefined(join(source, ".git"))?.isFile() === true
+    ...(lstatOrUndefined(join(scanRoot, ".git"))?.isFile() === true
       ? ["Le projet est un worktree git (.git est un fichier) : son lien vers le dépôt principal peut casser."]
       : []),
   ];
@@ -405,8 +420,11 @@ export function planMove(
   const oldKey = projectKey(source);
   const newKey = projectKey(destination);
   const projectsDir = join(env.home, ".claude/projects");
-  const subfolderKeys = findSubfolderKeys(source, destination, projectsDir);
-  const realSource = realOf(source);
+  // Dossier déjà déplacé à la main : l'ancien chemin n'existe plus, le nouveau oui. On rattrape le reste.
+  const alreadyMoved = lstatOrUndefined(source) === undefined && lstatOrUndefined(destination)?.isDirectory() === true;
+  const scanRoot = alreadyMoved ? destination : source;
+  const subfolderKeys = findSubfolderKeys(source, destination, projectsDir, scanRoot);
+  const realSource = realOf(scanRoot);
   const realRoot = realOf(root);
   const sameKey = oldKey.key === newKey.key;
   // Le nom suit le dossier seulement s'il reste un nom de registre valide ; sinon on garde l'ancien (comportement d'avant).
@@ -415,12 +433,12 @@ export function planMove(
 
   const problems = [
     ...(env.claudeConfigDir === undefined ? [] : ["CLAUDE_CONFIG_DIR est défini : l'organisation de ce dossier de configuration n'est pas vérifiée."]),
-    ...checkSource(source, env),
-    ...checkSupportFolders(source, env),
+    ...(alreadyMoved ? [] : checkSource(source, env)),
+    ...checkSupportFolders(scanRoot, env),
     ...(realRoot !== undefined && realRoot !== root
       ? [`La racine de travail traverse un lien symbolique (chemin réel : ${realRoot}) : utiliser le chemin réel.`]
       : []),
-    ...checkDestination(source, destination, root),
+    ...(alreadyMoved ? checkAdoptedDestination(destination, root) : checkDestination(source, destination, root)),
     ...checkNesting(projects, project, source, destination, env),
     ...(oldKey.reliable && newKey.reliable ? [] : ["La clé de projet Claude ne peut pas être calculée de façon fiable (chemin trop long ou caractère non pris en charge)."]),
     ...(sameKey && oldKey.reliable
@@ -444,7 +462,7 @@ export function planMove(
     ...(newName !== project.name && projects.some((other) => other.name === newName)
       ? [`Le nom « ${newName} » est déjà pris dans le registre par un autre projet : choisir un autre dossier de destination.`]
       : []),
-    ...checkSessions(processes, source, realSource),
+    ...checkSessions(processes, scanRoot, realSource),
   ];
   if (problems.length > 0) {
     return { kind: "refused", problems };
@@ -456,7 +474,7 @@ export function planMove(
     kind: "ok",
     claudeJson,
     historyPresent: lstatOrUndefined(join(projectsDir, oldKey.key)) !== undefined,
-    warnings: collectWarnings(env, source, claudeJson, processes, realSource, unrenamedHistory(projectsDir, oldKey.key, subfolderKeys)),
+    warnings: collectWarnings(env, source, claudeJson, processes, realSource, unrenamedHistory(projectsDir, oldKey.key, subfolderKeys), scanRoot),
     plan: {
       project,
       source,
@@ -471,6 +489,7 @@ export function planMove(
       newRegistryPath: relative(root, destination).split(sep).join("/"),
       newName,
       backupDir: join(env.stateDir, "backups"),
+      ...(alreadyMoved ? { alreadyMoved: true } : {}),
     },
   };
 }

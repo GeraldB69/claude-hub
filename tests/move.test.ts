@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import { moveCommand } from "../src/commands/move.js";
 import type { ClaudeProcess, Env, Io, Runtime } from "../src/core/env.js";
+import { projectKey } from "../src/core/project-key.js";
 import { main } from "../src/main.js";
 
 import { createMoveFixture, type MoveFixture } from "./helpers/move-fixture.js";
@@ -214,6 +215,20 @@ describe("moveCommand", () => {
     expect(code).toBe(0);
     expect(text).toContain("session");
     expect(existsSync(fixture.destination)).toBe(true);
+  });
+
+  test("catches up a folder already moved by hand: history, ~/.claude.json and registry follow, disk untouched", () => {
+    fake.makeDir("ws/perso");
+    renameSync(fixture.source, fixture.destination);
+
+    const { code, text } = run(["site", "perso/site", "--yes"]);
+
+    expect(code).toBe(0);
+    expect(text).toContain("déjà été déplacé à la main");
+    expect(existsSync(join(fixture.destination, "file.txt"))).toBe(true);
+    expect(existsSync(join(fixture.projectsDir, projectKey(fixture.destination).key, "memory/MEMORY.md"))).toBe(true);
+    expect(readFileSync(fixture.claudeJson, "utf8")).toContain(fixture.destination);
+    expect(readFileSync(fixture.registry, "utf8")).toContain("perso/site");
   });
 
   test("refuses an unknown project, and a prefix of a project name", () => {

@@ -55,6 +55,10 @@ function render(entries: readonly Entry[], unregistered: readonly string[], io: 
       io.out(`  ${entry.name.padEnd(width)}  ${suffix}`);
     }
   }
+  if (entries.some((entry) => !entry.exists)) {
+    io.out("");
+    io.out("Dossier déplacé à la main ? Le rattraper avec : ch move <nom> <nouvel emplacement> --yes");
+  }
   if (unregistered.length > 0) {
     io.out("");
     io.out("Hors registre (dépôts git présents sur le disque, à ajouter à projects.yaml) :");
