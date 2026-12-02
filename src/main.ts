@@ -5,6 +5,7 @@ import { initCommand } from "./commands/init.js";
 import { lsCommand } from "./commands/ls.js";
 import { moveCommand } from "./commands/move.js";
 import { openCommand } from "./commands/open.js";
+import { unregisterCommand } from "./commands/unregister.js";
 import { EXIT_OK, EXIT_USAGE, type Env, type Io, type Runtime } from "./core/env.js";
 
 const USAGE = [
@@ -30,6 +31,9 @@ const USAGE = [
   "      Claude Code. Affiche toujours le plan ; ne déplace qu'avec --yes. Refuse si une session Claude est",
   "      ouverte dans le projet. Tout est annulé en cas d'échec. Si le projet portait le nom de son dossier,",
   "      l'entrée du registre prend le nom du dossier de destination.",
+  "  ch unregister <projet> [--dry-run]",
+  "      Retire du registre un projet dont le dossier n'existe plus. Ne touche jamais au disque, refuse si le",
+  "      dossier est encore là (utiliser ch move pour un projet déplacé). Le registre est sauvegardé avant.",
   "  ch gc [--yes]",
   "      Liste les versions de plugins du cache (~/.claude/plugins/cache) qu'aucun plugin installé n'utilise.",
   "      Ne supprime qu'avec --yes ; refuse si une autre session Claude est ouverte. Le cache se régénère à",
@@ -62,6 +66,8 @@ export function main(argv: readonly string[], env: Env, io: Io, runtime: Runtime
       return applyCommand(rest, env, io, runtime);
     case "move":
       return moveCommand(rest, env, io, runtime);
+    case "unregister":
+      return unregisterCommand(rest, env, io);
     case "gc":
       return gcCommand(rest, env, io, runtime);
     case "open":

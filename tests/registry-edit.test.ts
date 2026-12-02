@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { parseRegistry } from "../src/core/registry.js";
-import { setProjectPath } from "../src/core/registry-edit.js";
+import { addProject, setProjectPath } from "../src/core/registry-edit.js";
 
 const SAMPLE = [
   "# Registre des projets",
@@ -47,5 +47,24 @@ describe("setProjectPath", () => {
   test("refuses a document that is not a registry, without echoing content", () => {
     expect(() => setProjectPath("projects: [SECRET", "site", "x")).toThrow(/YAML invalide/);
     expect(() => setProjectPath("a: 1\n", "site", "x")).toThrow(/site/);
+  });
+});
+
+describe("addProject", () => {
+  test("appends an entry in the file's flow style and keeps comments", () => {
+    const result = addProject(SAMPLE, { name: "carousel", path: "labs/carousel", profile: "base" });
+
+    expect(result).toBe(`${SAMPLE}  - { name: carousel, path: labs/carousel, profile: base }\n`);
+    expect(parseRegistry(result, "/ws").map((project) => project.name)).toEqual(["site", "tool", "carousel"]);
+  });
+
+  test("refuses a name or a path already in the registry", () => {
+    expect(() => addProject(SAMPLE, { name: "tool", path: "other/tool", profile: "base" })).toThrow("déjà");
+    expect(() => addProject(SAMPLE, { name: "other", path: "tool", profile: "base" })).toThrow("déjà");
+  });
+
+  test("refuses invalid YAML or a registry without a projects list", () => {
+    expect(() => addProject("projects: [", { name: "a", path: "a", profile: "base" })).toThrow("YAML invalide");
+    expect(() => addProject("other: 1\n", { name: "a", path: "a", profile: "base" })).toThrow("projects");
   });
 });

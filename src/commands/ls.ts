@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 
-import { discoverRepos } from "../core/discover.js";
+import { discoverUnregistered } from "../core/discover.js";
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE, type Env, type Io } from "../core/env.js";
 import { loadRegistry, type Project } from "../core/registry.js";
 
@@ -61,7 +61,7 @@ function render(entries: readonly Entry[], unregistered: readonly string[], io: 
   }
   if (unregistered.length > 0) {
     io.out("");
-    io.out("Hors registre (dépôts git présents sur le disque, à ajouter à projects.yaml) :");
+    io.out("Hors registre (dossiers présents sur le disque, à enregistrer avec : ch init <chemin> --profile <nom>) :");
     for (const path of unregistered) {
       io.out(`  ${path}`);
     }
@@ -92,8 +92,7 @@ export function lsCommand(argv: readonly string[], env: Env, io: Io): number {
 
   const entries = projects.map((project) => toEntry(project, env.workspaceRoot));
   const registered = new Set(projects.map((project) => project.path));
-  const unregistered = discoverRepos(env.workspaceRoot)
-    .filter((path) => !registered.has(path))
+  const unregistered = discoverUnregistered(env.workspaceRoot, [...registered])
     .map((path) => relative(env.workspaceRoot, path));
 
   if (json) {

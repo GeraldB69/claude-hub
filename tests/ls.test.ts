@@ -105,4 +105,12 @@ describe("lsCommand", () => {
     expect(code).toBe(3);
     expect(stderr.join("\n")).toContain("ch ls");
   });
+
+  test("also reports folders without git that the registry does not know", () => {
+    fake.makeDir("ws/labs/carousel");
+
+    run();
+
+    expect(stdout.join("\n")).toContain("labs/carousel");
+  });
 });

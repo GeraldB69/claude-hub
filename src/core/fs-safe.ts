@@ -17,7 +17,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { renameProjectKey } from "./claude-json.js";
 import { unusableReason } from "./file-state.js";
 import type { MovePlan } from "./move-plan.js";
-import type { Operation, OperationResult } from "./operations.js";
+import { describeDetail, type Operation, type OperationResult } from "./operations.js";
 import { parseRegistry } from "./registry.js";
 import { setProjectPath } from "./registry-edit.js";
 import { isRecord, mergeSettings, serializeSettings, type SettingsPatch } from "./settings.js";
@@ -544,6 +544,22 @@ function rewriteRegistry(plan: MovePlan): StepOutcome {
   }
   verifyRegistryEdit(before, next, plan);
   return rewriteReversibly(plan.registryPath, original, next, stats.mode & 0o777);
+}
+
+/**
+ * Réécrit le registre avec `edit` : sauvegarde l'original, remplace le fichier de façon atomique. Refuse un
+ * registre absent, lié ou d'un autre propriétaire. Retourne le chemin de la sauvegarde.
+ */
+export function updateRegistryFile(path: string, backupDir: string, edit: (text: string) => string): string {
+  const stats = lstatOrUndefined(path);
+  if (stats === undefined || unusableReason(stats) !== undefined) {
+    throw new Error(describeDetail("REGISTRY_UNUSABLE"));
+  }
+  const original = readFileSync(path);
+  const next = edit(original.toString("utf8"));
+  const backup = backUp(original, path, backupDir);
+  replaceAtomically(path, next, stats.mode & 0o777);
+  return backup;
 }
 
 export const MOVE_ACTIONS: MoveActions = {

@@ -280,4 +280,61 @@ describe("initCommand", () => {
     expect(code).toBe(0);
     expect(existsSync(join(project, "docs/ai/.gitkeep"))).toBe(false);
   });
+
+  describe("registry", () => {
+    const registryPath = (): string => join(fake.home, "config/projects.yaml");
+
+    beforeEach(() => {
+      fake.makeDir("ws/labs/site");
+      fake.writeFile("config/projects.yaml", "projects:\n  - { name: other, path: other, profile: web }\n");
+    });
+
+    test("adds an unregistered project under the workspace root, and backs the registry up", () => {
+      const { code, text } = run(["ws/labs/site", "--profile", "web"]);
+
+      expect(code).toBe(0);
+      expect(text).toContain("« site » ajouté");
+      expect(readFileSync(registryPath(), "utf8")).toContain("{ name: site, path: labs/site, profile: web }");
+      expect(readdirSync(join(fake.home, "state/backups"))).not.toHaveLength(0);
+    });
+
+    test("--dry-run announces the registry entry and writes nothing", () => {
+      const before = readFileSync(registryPath(), "utf8");
+
+      const { code, text } = run(["ws/labs/site", "--profile", "web", "--dry-run"]);
+
+      expect(code).toBe(0);
+      expect(text).toContain("+ registre : ajout de « site »");
+      expect(readFileSync(registryPath(), "utf8")).toBe(before);
+    });
+
+    test("does not touch the registry for a project that is already registered", () => {
+      fake.writeFile("config/projects.yaml", "projects:\n  - { name: site, path: labs/site, profile: web }\n");
+      const before = readFileSync(registryPath(), "utf8");
+
+      const { code, text } = run(["site"]);
+
+      expect(code).toBe(0);
+      expect(text).not.toContain("registre");
+      expect(readFileSync(registryPath(), "utf8")).toBe(before);
+    });
+
+    test("refuses to register a category folder as a project, and still prepares it", () => {
+      const { code, text } = run(["ws/labs", "--profile", "web"]);
+
+      expect(code).toBe(0);
+      expect(text).toContain("pas un projet");
+      expect(readFileSync(registryPath(), "utf8")).not.toContain("labs");
+    });
+
+    test("says why a folder outside the workspace root is not added, and still prepares it", () => {
+      const outside = fake.makeDir("elsewhere/site");
+
+      const { code, text } = run([outside, "--profile", "web"]);
+
+      expect(code).toBe(0);
+      expect(text).toContain("projet non ajouté");
+      expect(readFileSync(registryPath(), "utf8")).not.toContain("elsewhere");
+    });
+  });
 });

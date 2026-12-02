@@ -12,6 +12,8 @@ export class UsageError extends Error {}
 export interface Target {
   readonly projectDir: string;
   readonly profile: Profile;
+  /** true si le projet figure déjà dans le registre. */
+  readonly registered: boolean;
 }
 
 function assertDirectory(path: string): void {
@@ -46,5 +48,5 @@ export function resolveTarget(env: Env, query: string, profileOption: string | u
   }
   const profile = loadProfile(profileName, { configDir: env.configDir, examplesDir: env.examplesDir });
   assertDirectory(projectDir);
-  return { projectDir, profile };
+  return { projectDir, profile, registered: registered !== undefined };
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
-import { discoverRepos } from "../src/core/discover.js";
+import { discoverRepos, discoverUnregistered } from "../src/core/discover.js";
 
 import { createFakeHome, type FakeHome } from "./helpers/fake-home.js";
 
@@ -61,5 +61,31 @@ describe("discoverRepos", () => {
 
   test("returns an empty list when the root does not exist", () => {
     expect(discoverRepos(`${fake.home}/missing`)).toEqual([]);
+  });
+});
+
+describe("discoverUnregistered", () => {
+  let fake: FakeHome;
+
+  beforeEach(() => {
+    fake = createFakeHome();
+  });
+
+  afterEach(() => {
+    fake.cleanup();
+  });
+
+  test("lists category folders without git and unregistered repos, but not registered projects or their content", () => {
+    const root = `${fake.home}/ws`;
+    fake.makeDir("ws/labs/plain");
+    fake.makeDir("ws/labs/tool/.git");
+    fake.makeDir("ws/labs/known/src");
+    fake.makeDir("ws/_engine/src");
+    fake.makeDir("ws/outils/.hidden");
+
+    expect(discoverUnregistered(root, [`${root}/labs/known`, `${root}/_engine`])).toEqual([
+      `${root}/labs/plain`,
+      `${root}/labs/tool`,
+    ]);
   });
 });

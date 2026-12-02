@@ -1,9 +1,13 @@
+import { existsSync } from "node:fs";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 
 import { EXIT_ERROR, EXIT_OK, EXIT_USAGE, type Env, type Io } from "../core/env.js";
-import { applyOperations } from "../core/fs-safe.js";
+import { applyOperations, updateRegistryFile } from "../core/fs-safe.js";
 import { describeDetail } from "../core/operations.js";
 import { planInit } from "../core/plan.js";
+import { addProject } from "../core/registry-edit.js";
+import { isValidProjectName, REGISTRY_FILE_NAME } from "../core/registry.js";
 import { resolveTarget, UsageError } from "../core/target.js";
 
 interface InitOptions {
@@ -24,6 +28,27 @@ function parseOptions(argv: readonly string[]): InitOptions {
 
 const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
+/** Entrée à ajouter au registre pour un dossier non enregistré, ou la raison pour laquelle ce n'est pas possible. */
+function registryEntry(
+  env: Env,
+  projectDir: string,
+  profile: string
+): { readonly entry: { readonly name: string; readonly path: string; readonly profile: string } } | { readonly problem: string } {
+  const root = resolve(env.workspaceRoot);
+  const name = basename(projectDir);
+  if (!projectDir.startsWith(`${root}${sep}`)) {
+    return { problem: `le dossier est hors de la racine de travail (${root})` };
+  }
+  const path = relative(root, projectDir).split(sep).join("/");
+  if (!path.includes("/")) {
+    return { problem: "ce dossier est une catégorie ou la racine, pas un projet (attendu : <catégorie>/<dossier>)" };
+  }
+  if (!isValidProjectName(name)) {
+    return { problem: `« ${name} » n'est pas un nom de projet valide (minuscules, chiffres et tirets)` };
+  }
+  return { entry: { name, path, profile } };
+}
+
 /** `ch init <projet|chemin> [--profile <nom>] [--dry-run]` : prépare la configuration Claude d'un projet. */
 export function initCommand(argv: readonly string[], env: Env, io: Io): number {
   let options: InitOptions;
@@ -40,7 +65,7 @@ export function initCommand(argv: readonly string[], env: Env, io: Io): number {
   }
 
   try {
-    const { projectDir, profile } = resolveTarget(env, query, options.profile);
+    const { projectDir, profile, registered } = resolveTarget(env, query, options.profile);
     const dryRun = options["dry-run"] === true;
     const entries = planInit(projectDir, profile);
     io.out(dryRun ? `[simulation] Rien ne sera écrit. Projet : ${projectDir}` : `Projet : ${projectDir}`);
@@ -58,6 +83,26 @@ export function initCommand(argv: readonly string[], env: Env, io: Io): number {
         .filter((result) => result.status === "skipped")
         .forEach((result) => io.err(`  non exécuté : ${result.operation.path}`));
       return EXIT_ERROR;
+    }
+
+    if (!registered) {
+      const planned = registryEntry(env, projectDir, profile.name);
+      const registryPath = join(env.configDir, REGISTRY_FILE_NAME);
+      if ("problem" in planned) {
+        io.out(`Registre : projet non ajouté, ${planned.problem}.`);
+      } else if (!existsSync(registryPath)) {
+        io.out(`Registre : projet non ajouté, ${registryPath} n'existe pas.`);
+      } else if (dryRun) {
+        io.out(`+ registre : ajout de « ${planned.entry.name} » (${planned.entry.path}, profil ${planned.entry.profile})`);
+      } else {
+        try {
+          updateRegistryFile(registryPath, join(env.stateDir, "backups"), (text) => addProject(text, planned.entry));
+          io.out(`+ registre : « ${planned.entry.name} » ajouté (${planned.entry.path}, profil ${planned.entry.profile})`);
+        } catch (error) {
+          io.err(`ch init : fichiers du projet préparés, mais le registre n'a pas été modifié (${reason(error)}).`);
+          return EXIT_ERROR;
+        }
+      }
     }
 
     if (profile.plugins.length > 0) {
